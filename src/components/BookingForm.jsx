@@ -1,14 +1,14 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   User, Phone, Mail, Stethoscope, Calendar, Clock, MessageSquare,
-  CalendarCheck, Loader2, CheckCircle, Sparkles
+  CalendarCheck, Loader2, CheckCircle, Sparkles, UserRound
 } from 'lucide-react';
 import Input from './ui/Input';
 import Button from './ui/Button';
 import ScrollReveal from './ui/ScrollReveal';
-import { services, timeSlots } from '../data/mockData';
-import { handleBookingSubmit } from '../utils/api';
+import { timeSlots } from '../data/mockData';
+import { handleBookingSubmit, fetchAvailableSlots, fetchDoctors, fetchServices } from '../utils/api';
 
 export default function BookingForm() {
   const [form, setForm] = useState({
@@ -16,6 +16,7 @@ export default function BookingForm() {
     phone: '',
     email: '',
     service: '',
+    doctorId: '',
     date: '',
     time: '',
     message: '',
@@ -24,6 +25,15 @@ export default function BookingForm() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isSuccess, setIsSuccess] = useState(false);
   const [bookingId, setBookingId] = useState('');
+  const [doctors, setDoctors] = useState([]);
+  const [services, setServices] = useState([]);
+  const [availableSlots, setAvailableSlots] = useState(null);
+  const [checkingSlots, setCheckingSlots] = useState(false);
+
+  useEffect(() => {
+    fetchDoctors().then(setDoctors).catch(() => {});
+    fetchServices().then(setServices).catch(() => {});
+  }, []);
 
   const updateField = (field, value) => {
     setForm((prev) => ({ ...prev, [field]: value }));
@@ -63,10 +73,11 @@ export default function BookingForm() {
   };
 
   const resetForm = () => {
-    setForm({ fullName: '', phone: '', email: '', service: '', date: '', time: '', message: '' });
+    setForm({ fullName: '', phone: '', email: '', service: '', doctorId: '', date: '', time: '', message: '' });
     setErrors({});
     setIsSuccess(false);
     setBookingId('');
+    setAvailableSlots(null);
   };
 
   // Get tomorrow as minimum date
@@ -197,7 +208,22 @@ export default function BookingForm() {
                       </Input>
                     </div>
 
-                    {/* Row 3: Date + Time */}
+                    {/* Row 3: Doctor (optional) */}
+                    <Input
+                      id="booking-doctor"
+                      label="Preferred Doctor (Optional)"
+                      type="select"
+                      icon={UserRound}
+                      value={form.doctorId}
+                      onChange={(e) => updateField('doctorId', e.target.value)}
+                    >
+                      <option value="">Any available doctor</option>
+                      {doctors.map((d) => (
+                        <option key={d.id} value={d.id}>{d.name} — {d.title}</option>
+                      ))}
+                    </Input>
+
+                    {/* Row 4: Date + Time */}
                     <div className="grid sm:grid-cols-2 gap-5">
                       <Input
                         id="booking-date"
@@ -219,7 +245,7 @@ export default function BookingForm() {
                         error={errors.time}
                       >
                         <option value="">Choose a time...</option>
-                        {timeSlots.map((slot) => (
+                        {(availableSlots || timeSlots).map((slot) => (
                           <option key={slot} value={slot}>{slot}</option>
                         ))}
                       </Input>
@@ -257,11 +283,20 @@ export default function BookingForm() {
                         type="button"
                         variant="secondary"
                         size="lg"
-                        icon={Sparkles}
-                        className="flex-1"
-                        onClick={() => {
+                        icon={checkingSlots ? Loader2 : Sparkles}
+                        className={`flex-1 ${checkingSlots ? '[&>svg]:animate-spin' : ''}`}
+                        disabled={checkingSlots}
+                        onClick={async () => {
                           if (form.date && form.service) {
-                            alert(`Available slots for ${form.service} on ${form.date}:\n\n${timeSlots.slice(0, 5).join('\n')}\n\n(Mock data — real availability coming soon!)`);
+                            setCheckingSlots(true);
+                            try {
+                              const slots = await fetchAvailableSlots(form.date, form.doctorId);
+                              setAvailableSlots(slots);
+                              if (slots.length === 0) {
+                                setErrors((prev) => ({ ...prev, time: 'No slots available for this date. Try another date.' }));
+                              }
+                            } catch { setErrors((prev) => ({ ...prev, time: 'Could not check availability.' })); }
+                            finally { setCheckingSlots(false); }
                           } else {
                             setErrors((prev) => ({
                               ...prev,
@@ -271,7 +306,7 @@ export default function BookingForm() {
                           }
                         }}
                       >
-                        Check Availability
+                        {checkingSlots ? 'Checking...' : 'Check Availability'}
                       </Button>
                     </div>
 
